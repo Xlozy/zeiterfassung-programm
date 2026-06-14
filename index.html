@@ -238,6 +238,7 @@ label:first-child { margin-top: 0; }
 .entry-meta .ctx { color: #a78bfa; }
 .entry-meta .prj { color: var(--accent); }
 .entry-meta .ab  { color: var(--blue); }
+.entry-meta .person-badge { color: var(--orange); }
 .entry-meta .sep { color: var(--text-dim); font-weight: 400; margin: 0 4px; }
 .entry-intent { font-size: 15px; color: var(--text); margin-bottom: 4px; line-height: 1.35; }
 .entry-result { font-size: 13px; color: var(--text-dim); line-height: 1.35; }
@@ -430,6 +431,7 @@ details.accordion-section[open] > summary::after { transform: rotate(90deg); }
 }
 .col-chip .ctx { color: #a78bfa; }
 .col-chip .prj { color: var(--accent); }
+.col-chip .person-badge { color: var(--orange); }
 .col-chip .txt { color: var(--text-dim); font-style: italic; text-transform: none; letter-spacing: 0; }
 .col-chip .sep { color: var(--text-dim); font-weight: 400; margin: 0 3px; }
 .col-chip button {
@@ -590,6 +592,23 @@ details.accordion-section[open] > summary::after { transform: rotate(90deg); }
 .day-block-time { color: var(--text-dim); font-size: 12px; min-width: 96px; flex-shrink: 0; padding-top: 2px; }
 .day-block-meta { flex: 1; min-width: 0; }
 .day-block-dur { color: var(--text); font-size: 13px; font-weight: 600; flex-shrink: 0; padding-top: 2px; }
+.day-nav {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 8px; margin-bottom: 10px;
+}
+.day-nav-arrow {
+  background: var(--surface); border: 1px solid var(--border);
+  color: var(--text); padding: 6px 14px; border-radius: 8px;
+  font-size: 16px; cursor: pointer; font-family: inherit; flex-shrink: 0;
+}
+.day-nav-arrow:disabled { color: var(--text-dim); opacity: 0.4; cursor: default; }
+.day-nav-center { flex: 1; text-align: center; min-width: 0; }
+.day-nav-label { font-size: 13px; font-weight: 600; color: var(--text); }
+.day-nav-today {
+  font-size: 11px; color: var(--accent); background: none; border: none;
+  cursor: pointer; font-family: inherit; padding: 2px 0; display: inline-block; margin-top: 2px;
+  text-transform: uppercase; letter-spacing: 0.4px; font-weight: 600;
+}
 </style>
 </head>
 <body>
@@ -674,6 +693,8 @@ details.accordion-section[open] > summary::after { transform: rotate(90deg); }
       <select id="col-add-context"></select>
       <label for="col-add-project">Projekt</label>
       <select id="col-add-project"></select>
+      <label for="col-add-person">Person (Kürzel)</label>
+      <select id="col-add-person"></select>
       <label for="col-add-intent">Stichwort in Aufgabe / Ergebnis</label>
       <input type="text" id="col-add-intent" autocomplete="off" placeholder="z. B. Sitzung">
       <div class="row">
@@ -969,6 +990,7 @@ let analysis = { columns: [], preset: '7d', customFrom: '', customTo: '' };
 let workflows = {};
 let tasks = [];
 let editingTaskId = null;
+let analysisDay = null; // null = heute; ISO-Datum-String = anderer Tag
 let activeModified = null;
 let workflowsModified = null;
 
@@ -1452,6 +1474,7 @@ function renderList() {
     const metaParts = [];
     if (e.context) metaParts.push(`<span class="ctx">${escapeHtml(e.context)}</span>`);
     if (e.project) metaParts.push(`<span class="prj">${escapeHtml(e.project)}</span>`);
+    if (e.person && e.context === SHARED_CONTEXT) metaParts.push(`<span class="person-badge">${escapeHtml(e.person)}</span>`);
     const meta = metaParts.length ? `<div class="entry-meta">${metaParts.join('<span class="sep">·</span>')}</div>` : '';
     const abParts = [];
     if (e.arbeitsbereich) abParts.push(`<span class="ab">${escapeHtml(e.arbeitsbereich)}</span>`);
@@ -2060,50 +2083,88 @@ function closeProjects() {
 function renderDayOverview() {
   const el = $('day-overview');
   if (!el) return;
-  const todayKey = new Date().toISOString().slice(0, 10);
-  const todayEntries = entries
-    .filter(e => e.start && e.stop && e.start.slice(0, 10) === todayKey)
+  const todayKey = localDayKey(new Date());
+  const dayKey = analysisDay || todayKey;
+  const isToday = dayKey === todayKey;
+  const dayDate = new Date(dayKey + 'T12:00:00');
+  const WEEKDAYS = ['So','Mo','Di','Mi','Do','Fr','Sa'];
+  const dayLabel = `${WEEKDAYS[dayDate.getDay()]}, ${pad(dayDate.getDate())}.${pad(dayDate.getMonth()+1)}.${dayDate.getFullYear()}`;
+
+  const dayEntries = entries
+    .filter(e => e.start && e.stop && localDayKey(new Date(e.start)) === dayKey)
     .sort((a, b) => new Date(a.start) - new Date(b.start));
-  if (todayEntries.length === 0) {
-    el.innerHTML = '<div style="color:var(--text-dim);font-size:14px;text-align:center;padding:20px 0">Heute noch keine Einträge.</div>';
-    return;
-  }
-  let totalMs = 0;
-  todayEntries.forEach(e => { totalMs += new Date(e.stop) - new Date(e.start); });
-  // Kontext-Breakdown
-  const byCtx = new Map();
-  todayEntries.forEach(e => {
-    const ctx = e.context || '—';
-    byCtx.set(ctx, (byCtx.get(ctx) || 0) + (new Date(e.stop) - new Date(e.start)));
-  });
-  const ctxRows = Array.from(byCtx.entries()).sort((a, b) => b[1] - a[1]);
-  let html = `<div class="summary"><span>Heute · ${todayEntries.length} Eintr${todayEntries.length === 1 ? 'ag' : 'äge'}</span><strong>${formatDuration(totalMs)}</strong></div>`;
-  if (ctxRows.length > 1) {
-    html += '<div style="background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:8px 14px;margin-bottom:12px">';
-    ctxRows.forEach(([ctx, ms], i) => {
-      const border = i < ctxRows.length - 1 ? ';border-bottom:1px solid var(--border)' : '';
-      html += `<div style="display:flex;justify-content:space-between;align-items:center;padding:5px 0${border}"><span style="color:#a78bfa;font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:0.5px">${escapeHtml(ctx)}</span><span style="color:var(--text);font-size:13px;font-variant-numeric:tabular-nums">${formatHM(ms)}</span></div>`;
+
+  let html = `<div class="day-nav">
+    <button class="day-nav-arrow" id="day-prev">&#8592;</button>
+    <div class="day-nav-center">
+      <div class="day-nav-label">${escapeHtml(dayLabel)}</div>
+      ${!isToday ? '<button class="day-nav-today" id="day-today">Heute</button>' : ''}
+    </div>
+    <button class="day-nav-arrow" id="day-next"${isToday ? ' disabled' : ''}>&#8594;</button>
+  </div>`;
+
+  if (dayEntries.length === 0) {
+    html += `<div style="color:var(--text-dim);font-size:14px;text-align:center;padding:20px 0">${isToday ? 'Heute noch keine Einträge.' : 'Keine Einträge an diesem Tag.'}</div>`;
+    el.innerHTML = html;
+  } else {
+    let totalMs = 0;
+    dayEntries.forEach(e => { totalMs += new Date(e.stop) - new Date(e.start); });
+    // Kontext-Breakdown
+    const byCtx = new Map();
+    dayEntries.forEach(e => {
+      const ctx = e.context || '—';
+      byCtx.set(ctx, (byCtx.get(ctx) || 0) + (new Date(e.stop) - new Date(e.start)));
+    });
+    const ctxRows = Array.from(byCtx.entries()).sort((a, b) => b[1] - a[1]);
+    html += `<div class="summary"><span>${dayEntries.length} Eintr${dayEntries.length === 1 ? 'ag' : 'äge'}</span><strong>${formatDuration(totalMs)}</strong></div>`;
+    if (ctxRows.length > 1) {
+      html += '<div style="background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:8px 14px;margin-bottom:12px">';
+      ctxRows.forEach(([ctx, ms], i) => {
+        const border = i < ctxRows.length - 1 ? ';border-bottom:1px solid var(--border)' : '';
+        html += `<div style="display:flex;justify-content:space-between;align-items:center;padding:5px 0${border}"><span style="color:#a78bfa;font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:0.5px">${escapeHtml(ctx)}</span><span style="color:var(--text);font-size:13px;font-variant-numeric:tabular-nums">${formatHM(ms)}</span></div>`;
+      });
+      html += '</div>';
+    }
+    // Zeitblöcke (Tagesverlauf)
+    html += '<div style="background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:4px 14px">';
+    dayEntries.forEach(e => {
+      const dur = new Date(e.stop) - new Date(e.start);
+      const metaParts = [];
+      if (e.context) metaParts.push(`<span style="color:#a78bfa">${escapeHtml(e.context)}</span>`);
+      if (e.project) metaParts.push(`<span style="color:var(--accent)">${escapeHtml(e.project)}</span>`);
+      if (e.arbeitsbereich) metaParts.push(`<span style="color:var(--blue)">${escapeHtml(e.arbeitsbereich)}</span>`);
+      if (e.person && e.context === SHARED_CONTEXT) metaParts.push(`<span style="color:var(--orange)">${escapeHtml(e.person)}</span>`);
+      const metaHtml = metaParts.length
+        ? `<div style="font-size:10px;font-weight:600;text-transform:uppercase;letter-spacing:0.5px;margin-bottom:2px">${metaParts.join('<span style="color:var(--text-dim);margin:0 3px">·</span>')}</div>` : '';
+      html += `<div class="day-block">
+        <span class="day-block-time">${formatTime(e.start)}–${formatTime(e.stop)}</span>
+        <div class="day-block-meta">${metaHtml}<div style="font-size:13px;color:var(--text);line-height:1.35">${escapeHtml(e.intent)}</div></div>
+        <span class="day-block-dur">${formatHM(dur)}</span>
+      </div>`;
     });
     html += '</div>';
+    el.innerHTML = html;
   }
-  // Zeitblöcke (Tagesverlauf)
-  html += '<div style="background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:4px 14px">';
-  todayEntries.forEach(e => {
-    const dur = new Date(e.stop) - new Date(e.start);
-    const metaParts = [];
-    if (e.context) metaParts.push(`<span style="color:#a78bfa">${escapeHtml(e.context)}</span>`);
-    if (e.project) metaParts.push(`<span style="color:var(--accent)">${escapeHtml(e.project)}</span>`);
-    if (e.arbeitsbereich) metaParts.push(`<span style="color:var(--blue)">${escapeHtml(e.arbeitsbereich)}</span>`);
-    const metaHtml = metaParts.length
-      ? `<div style="font-size:10px;font-weight:600;text-transform:uppercase;letter-spacing:0.5px;margin-bottom:2px">${metaParts.join('<span style="color:var(--text-dim);margin:0 3px">·</span>')}</div>` : '';
-    html += `<div class="day-block">
-      <span class="day-block-time">${formatTime(e.start)}–${formatTime(e.stop)}</span>
-      <div class="day-block-meta">${metaHtml}<div style="font-size:13px;color:var(--text);line-height:1.35">${escapeHtml(e.intent)}</div></div>
-      <span class="day-block-dur">${formatHM(dur)}</span>
-    </div>`;
+
+  $('day-prev').addEventListener('click', () => {
+    const d = new Date(dayKey + 'T12:00:00');
+    d.setDate(d.getDate() - 1);
+    analysisDay = localDayKey(d);
+    renderDayOverview();
   });
-  html += '</div>';
-  el.innerHTML = html;
+  if (!isToday) {
+    $('day-next').addEventListener('click', () => {
+      const d = new Date(dayKey + 'T12:00:00');
+      d.setDate(d.getDate() + 1);
+      const newKey = localDayKey(d);
+      analysisDay = newKey >= todayKey ? null : newKey;
+      renderDayOverview();
+    });
+    $('day-today').addEventListener('click', () => {
+      analysisDay = null;
+      renderDayOverview();
+    });
+  }
 }
 
 function localDayKey(d) {
@@ -2139,6 +2200,7 @@ function getAnalysisRange() {
 function entryMatchesColumn(entry, col) {
   if (col.context && entry.context !== col.context) return false;
   if (col.project && entry.project !== col.project) return false;
+  if (col.person && entry.person !== col.person) return false;
   if (col.intent) {
     const q = col.intent.toLowerCase();
     const hay = ((entry.intent || '') + ' ' + (entry.result || '')).toLowerCase();
@@ -2159,6 +2221,7 @@ function columnLabel(col) {
   const parts = [];
   if (col.context) parts.push(`<span class="ctx">${escapeHtml(col.context)}</span>`);
   if (col.project) parts.push(`<span class="prj">${escapeHtml(col.project)}</span>`);
+  if (col.person) parts.push(`<span class="person-badge">${escapeHtml(col.person)}</span>`);
   if (col.intent) parts.push(`<span class="txt">„${escapeHtml(col.intent)}"</span>`);
   return parts.join('<span class="sep">·</span>');
 }
@@ -2305,10 +2368,11 @@ function removeAnalysisColumn(id) {
 }
 
 function openColAddForm() {
-  const cSet = new Set(), pSet = new Set();
+  const cSet = new Set(), pSet = new Set(), personSet = new Set();
   entries.forEach(e => {
     if (e.context) cSet.add(e.context);
     if (e.project) pSet.add(e.project);
+    if (e.person) personSet.add(e.person);
   });
   const ctxOptions = '<option value="">— beliebig —</option>' +
     Array.from(cSet).sort((a, b) => a.localeCompare(b, 'de'))
@@ -2316,10 +2380,15 @@ function openColAddForm() {
   const prjOptions = '<option value="">— beliebig —</option>' +
     Array.from(pSet).sort((a, b) => a.localeCompare(b, 'de'))
       .map(p => `<option value="${escapeHtml(p)}">${escapeHtml(p)}</option>`).join('');
+  const personOptions = '<option value="">— beliebig —</option>' +
+    Array.from(personSet).sort((a, b) => a.localeCompare(b, 'de'))
+      .map(p => `<option value="${escapeHtml(p)}">${escapeHtml(p)}</option>`).join('');
   $('col-add-context').innerHTML = ctxOptions;
   $('col-add-project').innerHTML = prjOptions;
+  $('col-add-person').innerHTML = personOptions;
   $('col-add-context').value = '';
   $('col-add-project').value = '';
+  $('col-add-person').value = '';
   $('col-add-intent').value = '';
   $('col-add-form').classList.add('show');
 }
@@ -2331,12 +2400,13 @@ function closeColAddForm() {
 function submitColAdd() {
   const context = $('col-add-context').value;
   const project = $('col-add-project').value;
+  const person = $('col-add-person').value;
   const intent = $('col-add-intent').value.trim();
-  if (!context && !project && !intent) {
-    alert('Mindestens ein Filter (Kontext, Projekt oder Stichwort) angeben.');
+  if (!context && !project && !person && !intent) {
+    alert('Mindestens ein Filter (Kontext, Projekt, Person oder Stichwort) angeben.');
     return;
   }
-  analysis.columns.push({ id: uid(), context, project, intent });
+  analysis.columns.push({ id: uid(), context, project, person, intent });
   saveAnalysis();
   closeColAddForm();
   renderAnalysis();

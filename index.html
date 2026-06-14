@@ -604,11 +604,6 @@ details.accordion-section[open] > summary::after { transform: rotate(90deg); }
 .day-nav-arrow:disabled { color: var(--text-dim); opacity: 0.4; cursor: default; }
 .day-nav-center { flex: 1; text-align: center; min-width: 0; }
 .day-nav-label { font-size: 13px; font-weight: 600; color: var(--text); }
-.day-nav-today {
-  font-size: 11px; color: var(--accent); background: none; border: none;
-  cursor: pointer; font-family: inherit; padding: 2px 0; display: inline-block; margin-top: 2px;
-  text-transform: uppercase; letter-spacing: 0.4px; font-weight: 600;
-}
 </style>
 </head>
 <body>
@@ -2088,7 +2083,9 @@ function renderDayOverview() {
   const isToday = dayKey === todayKey;
   const dayDate = new Date(dayKey + 'T12:00:00');
   const WEEKDAYS = ['So','Mo','Di','Mi','Do','Fr','Sa'];
-  const dayLabel = `${WEEKDAYS[dayDate.getDay()]}, ${pad(dayDate.getDate())}.${pad(dayDate.getMonth()+1)}.${dayDate.getFullYear()}`;
+  const dayLabel = isToday
+    ? 'Heute'
+    : `${WEEKDAYS[dayDate.getDay()]}, ${pad(dayDate.getDate())}.${pad(dayDate.getMonth()+1)}.${dayDate.getFullYear()}`;
 
   const dayEntries = entries
     .filter(e => e.start && e.stop && localDayKey(new Date(e.start)) === dayKey)
@@ -2097,8 +2094,7 @@ function renderDayOverview() {
   let html = `<div class="day-nav">
     <button class="day-nav-arrow" id="day-prev">&#8592;</button>
     <div class="day-nav-center">
-      <div class="day-nav-label">${escapeHtml(dayLabel)}</div>
-      ${!isToday ? '<button class="day-nav-today" id="day-today">Heute</button>' : ''}
+      <div class="day-nav-label" style="${isToday ? 'color:var(--accent)' : ''}">${escapeHtml(dayLabel)}</div>
     </div>
     <button class="day-nav-arrow" id="day-next"${isToday ? ' disabled' : ''}>&#8594;</button>
   </div>`;
@@ -2158,10 +2154,6 @@ function renderDayOverview() {
       d.setDate(d.getDate() + 1);
       const newKey = localDayKey(d);
       analysisDay = newKey >= todayKey ? null : newKey;
-      renderDayOverview();
-    });
-    $('day-today').addEventListener('click', () => {
-      analysisDay = null;
       renderDayOverview();
     });
   }

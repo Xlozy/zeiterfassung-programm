@@ -3502,6 +3502,7 @@ function holidaysBS(y) {
   add(new Date(y, 11, 26, 12), 'Stephanstag');
   return (holidayCache[y] = m);
 }
+const YEAR_WORKDAYS = 260;   // feste 52 Wochen × 5 Tage
 function freeDaysInYear(b, y) {
   return (b.ferientage > 0 ? b.ferientage : 0) + (b.feiertage ? holidaysBS(y).size : 0);
 }
@@ -3520,15 +3521,14 @@ function sollOnDay(b, key, d) {
   if (key < b.von || (b.bis && key > b.bis)) return 0;
   if (wdIndex(d || keyToDate(key)) >= 5) return 0;
   let s = budgetDailySoll(b);
-  // Ferientage und Feiertage (Vollzeit-Basis, pauschal, egal auf welchen Wochentag
-  // sie fallen) gleichmässig auf die Arbeitstage Mo–Fr des Jahres verteilt abziehen
+  // Laufende Budgets: Jahressoll mit festen 52 Wochen (= 260 Arbeitstage), abzüglich
+  // Ferien- und Feiertage (Vollzeit-Basis, pauschal, egal auf welchen Wochentag sie
+  // fallen). Dieses Jahressoll wird gleichmässig auf die tatsächlichen Mo–Fr des
+  // Kalenderjahres (260–262) verteilt.
   if (b.typ !== 'befristet') {
     const y = Number(key.slice(0, 4));
-    const frei = freeDaysInYear(b, y);
-    if (frei > 0) {
-      const W = workdaysInYear(false, y);
-      s *= W ? Math.max(0, W - frei) / W : 0;
-    }
+    const W = workdaysInYear(false, y);
+    s *= W ? Math.max(0, YEAR_WORKDAYS - freeDaysInYear(b, y)) / W : 0;
   }
   return s;
 }
@@ -3829,11 +3829,11 @@ function renderBudgetForm() {
   let info = '';
   if (lauf && d.pensum > 0 && d.vollzeit > 0) {
     info = `ergibt <strong>${fmtH(d.pensum / 100 * d.vollzeit * HOUR_MS)} h</strong> pro Woche`;
-    if (d.ferientage > 0 || d.feiertage) {
+    {
       const y = new Date().getFullYear();
-      const W = workdaysInYear(false, y);
-      const jahr = Math.max(0, W - freeDaysInYear(d, y)) * d.pensum / 100 * d.vollzeit / 5 * HOUR_MS;
-      info += `<br>Jahressoll ${y} (ganzes Jahr): <strong>${fmtH(jahr)} h</strong> (nach ${[d.ferientage > 0 ? 'Ferien' : '', d.feiertage ? 'Feiertagen' : ''].filter(Boolean).join(' und ')})`;
+      const jahr = Math.max(0, YEAR_WORKDAYS - freeDaysInYear(d, y)) * d.pensum / 100 * d.vollzeit / 5 * HOUR_MS;
+      const abz = [d.ferientage > 0 ? 'Ferien' : '', d.feiertage ? 'Feiertagen' : ''].filter(Boolean).join(' und ');
+      info += `<br>Jahressoll (52 Wochen${abz ? ', nach ' + abz : ''}): <strong>${fmtH(jahr)} h</strong>`;
     }
   } else if (!lauf && d.stunden > 0 && d.von && d.bis && d.bis >= d.von) {
     const wd = weekdaysBetween(d.von, d.bis);

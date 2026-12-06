@@ -711,6 +711,15 @@ button.bd-row[aria-expanded="true"] { background: var(--surface-2); }
 .bd-ab-name { color: var(--blue); }
 .bd-ab-bar { display: block; width: 100%; height: 4px; background: var(--bg); border-radius: 2px; }
 .bd-ab-bar > span { display: block; height: 4px; background: var(--blue); border-radius: 2px; }
+.bd-wd-range input { font-size: 14px; padding: 8px 10px; }
+.bd-wd-range label { margin-top: 0; }
+.bd-wd-row { display: grid; grid-template-columns: 30px 1fr 56px 52px; gap: 8px; align-items: center; }
+.bd-wd-day { font-weight: 600; }
+.bd-wd-bar { display: flex; height: 10px; background: var(--bg); border-radius: 3px; overflow: hidden; }
+.bd-wd-bar .in { background: var(--accent); }
+.bd-wd-bar .out { background: var(--orange); }
+.bd-wd-h { text-align: right; font-weight: 600; }
+.bd-wd-n { text-align: right; }
 .bd-ab-empty { padding: 14px 12px; font-size: 13px; color: var(--text-dim); }
 .conn-box {
   background: var(--bg); border: 1px solid var(--border); border-radius: 12px;
@@ -967,6 +976,12 @@ label.nz-erl input { width: 16px; height: 16px; margin: 0; padding: 0; accent-co
       <select id="filter-ab" disabled aria-label="Arbeitsbereich"><option value="">Alle Arbeitsbereiche</option></select>
       <select id="filter-wf" disabled aria-label="Workflow"><option value="">Alle Workflows</option></select>
       <select id="filter-person" style="display:none"><option value="">Alle Personen</option></select>
+      <input type="date" id="filter-from" aria-label="Von Datum" title="Von">
+      <input type="date" id="filter-to" aria-label="Bis Datum" title="Bis">
+      <select id="filter-sort" aria-label="Sortierung">
+        <option value="desc">Neueste zuerst</option>
+        <option value="asc">Älteste zuerst</option>
+      </select>
     </div>
     <div class="summary" id="summary"></div>
     <div id="entries"></div>
@@ -2017,12 +2032,19 @@ function renderList() {
   const abFilter      = $('filter-ab').value;
   const wfFilter      = $('filter-wf').value;
   const container = $('entries');
-  const sorted = entries.slice().sort((a,b) => new Date(b.start) - new Date(a.start));
+  const fromKey = $('filter-from').value, toKey = $('filter-to').value;
+  const dir = $('filter-sort').value === 'asc' ? 1 : -1;
+  const sorted = entries.slice().sort((a,b) => dir * (new Date(a.start) - new Date(b.start)));
   const filtered = sorted.filter(e => {
     if (contextFilter && e.context !== contextFilter) return false;
     if (projectFilter && e.project !== projectFilter) return false;
     if (personFilter && e.person !== personFilter) return false;
     if (abFilter && e.arbeitsbereich !== abFilter) return false;
+    if (fromKey || toKey) {
+      const k = localDayKey(new Date(e.start));
+      if (fromKey && k < fromKey) return false;
+      if (toKey && k > toKey) return false;
+    }
     if (wfFilter && e.workflow !== wfFilter) return false;
     return true;
   });
@@ -3614,6 +3636,7 @@ function openBudgetDetail(id) {
   budgetOpenWeek = null;
   budgetAbOffset = 0;
   budgetAbOpen = null;
+  budgetWdMode = 'gesamt'; budgetWdFrom = ''; budgetWdTo = '';
   switchScreen('budget');
 }
 
@@ -3651,7 +3674,7 @@ function renderBudgetDetail() {
     </button>`;
     if (open) {
       html += '<div class="bd-days">';
-      for (let i = 0; i < 7; i++) {
+      for (let i = 6; i >= 0; i--) {   // absteigend wie die Wochen: So … Mo
         const d = addDays(w.mon, i), k = localDayKey(d);
         const ms = map.get(k) || 0;
         const kern = kernDaysFor(b, k);
@@ -3669,6 +3692,9 @@ function renderBudgetDetail() {
   html += '</div>';
   if (kernNow || b.daysOn) html += '<div class="bd-hint" style="margin-top:6px">Orange: Arbeitszeit ausserhalb der vereinbarten Tage.</div>';
   html += '</div>';
+
+  // Wochentage über wählbaren Zeitraum
+  html += budgetWeekdayHtml(b, map, today);
 
   // Arbeitsbereiche (nur Budgets auf einen Kontext mit Arbeitsbereichen)
   if (b.refKind !== 'project' && isExtendedContext(b.ref)) html += budgetAbHtml(b, anchor);
@@ -3694,6 +3720,57 @@ function renderBudgetDetail() {
       </div></div>`;
   }
   $('budget-detail').innerHTML = html;
+}
+
+// Abschnitt «Wochentage»: Arbeitszeit pro Wochentag über einen wählbaren Zeitraum
+let budgetWdMode = 'gesamt', budgetWdFrom = '', budgetWdTo = '';
+function budgetWeekdayHtml(b, map, today) {
+  const endKey = b.bis && b.bis < today ? b.bis : today;
+  let lo = b.von, hi = endKey;
+  if (budgetWdMode === 'frei') {
+    if (budgetWdFrom) lo = budgetWdFrom < b.von ? b.von : budgetWdFrom;
+    if (budgetWdTo) hi = budgetWdTo > endKey ? endKey : budgetWdTo;
+  }
+  const inMs = [0, 0, 0, 0, 0, 0, 0], outMs = [0, 0, 0, 0, 0, 0, 0], days = [0, 0, 0, 0, 0, 0, 0];
+  let anyKern = false;
+  forEachDayKey(lo, hi, (k, d) => {
+    const ms = map.get(k);
+    if (!ms) return;
+    const i = wdIndex(d), kern = kernDaysFor(b, k);
+    if (kern) anyKern = true;
+    if (kern && !kern.includes(i)) outMs[i] += ms; else inMs[i] += ms;
+    days[i]++;
+  });
+  const totIn = inMs.reduce((a, x) => a + x, 0), totOut = outMs.reduce((a, x) => a + x, 0), tot = totIn + totOut;
+  const max = Math.max(1, ...inMs.map((x, i) => x + outMs[i]));
+  let html = `<div class="bd-section"><div class="bd-section-head">
+      <h3 class="section-label">Wochentage</h3>
+      <div class="bd-seg" role="group" aria-label="Zeitraum Wochentage">
+        <button type="button" data-wdmode="gesamt" aria-pressed="${budgetWdMode === 'gesamt'}">Gesamt</button>
+        <button type="button" data-wdmode="frei" aria-pressed="${budgetWdMode === 'frei'}">Zeitraum</button>
+      </div></div>`;
+  if (budgetWdMode === 'frei') {
+    html += `<div class="bud-grid bd-wd-range">
+      <div><label for="wd-from">Von</label><input type="date" id="wd-from" data-wdfrom value="${budgetWdFrom || b.von}" min="${b.von}" max="${endKey}"></div>
+      <div><label for="wd-to">Bis</label><input type="date" id="wd-to" data-wdto value="${budgetWdTo || endKey}" min="${b.von}" max="${endKey}"></div>
+    </div>`;
+  }
+  html += `<div class="bd-hint" style="margin:4px 0 8px">${formatLocalDate(lo)} – ${formatLocalDate(hi)} · ${fmtH(tot)}` +
+    (anyKern && tot ? ` · an Arbeitstagen ${fmtH(totIn)} (${Math.round(totIn / tot * 100)}%) · <span class="neg">ausserhalb ${fmtH(totOut)}</span>` : '') + '</div>';
+  html += '<div class="bd-table">';
+  for (let i = 0; i < 7; i++) {
+    const ms = inMs[i] + outMs[i];
+    html += `<div class="bd-row bd-wd-row">
+      <span class="bd-wd-day">${WD_SHORT[i]}</span>
+      <span class="bd-wd-bar" aria-hidden="true"><span class="in" style="width:${inMs[i] / max * 100}%"></span><span class="out" style="width:${outMs[i] / max * 100}%"></span></span>
+      <span class="bd-wd-h ${outMs[i] && !inMs[i] ? 'neg' : ''}">${ms ? fmtH(ms) : '–'}</span>
+      <span class="bd-range bd-wd-n">${days[i] ? days[i] + (days[i] === 1 ? ' Tag' : ' Tage') : ''}</span>
+    </div>`;
+  }
+  html += '</div>';
+  if (anyKern) html += '<div class="bd-hint" style="margin-top:6px">Grün: an vereinbarten Arbeitstagen. Orange: ausserhalb (gemäss der jeweils gültigen Periode).</div>';
+  html += '</div>';
+  return html;
 }
 
 // Abschnitt «Arbeitsbereiche» in der Budget-Detailansicht
@@ -4182,6 +4259,9 @@ $('filter-context').addEventListener('change', () => {
 $('filter-project').addEventListener('change', renderList);
 $('filter-ab').addEventListener('change', () => { $('filter-wf').value = ''; renderList(); });
 $('filter-wf').addEventListener('change', renderList);
+$('filter-from').addEventListener('change', renderList);
+$('filter-to').addEventListener('change', renderList);
+$('filter-sort').addEventListener('change', renderList);
 $('filter-person').addEventListener('change', renderList);
 $('projects-close').addEventListener('click', closeProjects);
 $('projects-back').addEventListener('click', (e) => { if (e.target.id === 'projects-back') closeProjects(); });
@@ -4205,10 +4285,13 @@ $('budget-cards').addEventListener('click', e => {
 $('budget-back').addEventListener('click', () => switchScreen('analysis'));
 $('budget-edit').addEventListener('click', () => openBudgetEdit(currentBudgetId));
 $('budget-detail').addEventListener('click', e => {
-  const t = e.target.closest('[data-week], [data-abmode], [data-abnav], button[data-abrow]');
+  const t = e.target.closest('[data-week], [data-abmode], [data-abnav], button[data-abrow], [data-wdmode]');
   if (!t || t.disabled) return;
   let sel;
-  if (t.dataset.week) {
+  if (t.dataset.wdmode) {
+    budgetWdMode = t.dataset.wdmode;
+    sel = `[data-wdmode="${t.dataset.wdmode}"]`;
+  } else if (t.dataset.week) {
     budgetOpenWeek = budgetOpenWeek === t.dataset.week ? '' : t.dataset.week;
     sel = `[data-week="${t.dataset.week}"]`;
   } else if (t.dataset.abmode) {
@@ -4224,6 +4307,15 @@ $('budget-detail').addEventListener('click', e => {
   renderBudgetDetail();
   const again = document.querySelector('#budget-detail ' + sel);
   if (again && !again.disabled) again.focus();
+});
+$('budget-detail').addEventListener('change', e => {
+  if (e.target.matches('[data-wdfrom]')) budgetWdFrom = e.target.value;
+  else if (e.target.matches('[data-wdto]')) budgetWdTo = e.target.value;
+  else return;
+  const id = e.target.id;
+  renderBudgetDetail();
+  const again = $(id);
+  if (again) again.focus();
 });
 $('gear-budgets').addEventListener('click', () => { $('gear-menu-back').classList.remove('show'); openBudgetList(); });
 $('budget-list').addEventListener('click', e => {

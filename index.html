@@ -4523,7 +4523,8 @@ stop = function () {
   focusDraft = { activeId: null, texte: [] }; saveFocusDraft();
   focusDraftShown = undefined; renderFocusDraft();
   if (ids.length) {
-    focusToast('Eintrag gespeichert', `${ids.length} ${ids.length === 1 ? 'Gedanke' : 'Gedanken'} an Focus`);
+    const n = `${ids.length} ${ids.length === 1 ? 'Gedanke' : 'Gedanken'}`;
+    focusToast('Eintrag gespeichert', focusCfg ? `${n} an Focus` : `${n} warten · Focus nicht verbunden`);
     sendFocus();
   }
 };
@@ -4578,6 +4579,7 @@ async function sendFocus() {
     focusStatus = { ok: true, at: nowIso() };
   } catch (err) {
     focusStatus = { ok: false, msg: friendlyError(err) };
+    focusToast('Gedanken nicht an Focus gesendet', 'siehe Einstellungen');
   } finally {
     focusSending = false;
     renderFocusConn();
@@ -4636,7 +4638,7 @@ function focusEntryHtml(e) {
   const ids = Array.isArray(e.focusIds) ? e.focusIds : [];
   if (!ids.length) return '';
   const n = ids.length;
-  return `<div class="entry-focus" data-ids="${ids.map(escapeHtml).join(',')}"><button type="button" aria-expanded="false">${n} ${n === 1 ? 'Gedanke' : 'Gedanken'} in Focus ▸</button></div>`;
+  return `<div class="entry-focus" data-ids="${ids.map(escapeHtml).join(',')}"><button type="button" aria-expanded="false" aria-label="${n} ${n === 1 ? 'Gedanke' : 'Gedanken'} in Focus">Focus ▸</button></div>`;
 }
 let focusFetchedAll = false;
 function bindFocusEntries(container) {

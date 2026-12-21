@@ -905,6 +905,29 @@ label.nz-erl input { width: 16px; height: 16px; margin: 0; padding: 0; accent-co
   .nz-dialog { max-height: none; height: 100%; border-radius: 0; }
 }
 
+/* Gedanken für Focus (beim laufenden Eintrag, an die App Focus) */
+.fg-wrap { margin-top: 18px; }
+.fg-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin-bottom: 6px; }
+.fg-head[hidden] { display: none; }
+.fg-head > span:first-child { color: var(--text-dim); font-size: 13px; }
+.fg-pole { font-size: 12px; font-weight: 600; letter-spacing: 0.5px; text-transform: uppercase; color: var(--accent); text-align: right; }
+.fg-pole .ctx { color: #a78bfa; }
+.fg-pole .sep { color: var(--text-dim); font-weight: 400; margin: 0 4px; }
+.fg-row { display: flex; gap: 6px; align-items: flex-start; margin-bottom: 8px; }
+.fg-row textarea { flex: 1; min-height: 56px; }
+.fg-del { flex: none; width: 36px; height: 44px; background: none; border: 0; color: var(--text-dim); font-size: 18px; cursor: pointer; font-family: inherit; }
+.fg-add { display: block; width: 100%; margin-top: 10px; padding: 13px; font-size: 15px; font-weight: 500; border: 1px dashed #3a3a3a; border-radius: 12px; background: none; color: var(--text-dim); cursor: pointer; font-family: inherit; }
+.fg-wrap.has .fg-add { width: calc(100% - 42px); margin-top: 0; padding: 11px; }
+.fg-add:active { transform: scale(0.98); }
+.entry-focus { margin-top: 4px; }
+.entry-focus > button { background: none; border: 0; color: var(--text-dim); font-family: inherit; font-size: 13px; padding: 8px 0; cursor: pointer; }
+.entry-focus ul { margin: 2px 0 4px; padding: 0 0 0 12px; list-style: none; border-left: 1px solid var(--border); }
+.entry-focus li { font-size: 14px; color: var(--text); line-height: 1.35; margin-bottom: 6px; }
+.entry-focus li.dim { color: var(--text-dim); font-style: italic; }
+.fz-toast { position: fixed; left: 16px; right: 16px; bottom: calc(64px + env(safe-area-inset-bottom)); z-index: 60; display: flex; justify-content: space-between; gap: 8px; padding: 12px 14px; background: var(--surface-2); border: 1px solid var(--border); border-radius: 10px; font-size: 14px; color: var(--text); }
+.fz-toast[hidden] { display: none; }
+.fz-toast span + span { color: var(--text-dim); }
+
 /* Zeiterfassung: Stift als Textzeichen wie ⚙; Fenster liegen über den Bottom-Sheets (z 10) */
 :root { --nz-z-panel: 50; --nz-z-dialog: 40; --nz-z-toast: 60; }
 #btn-notiz { border-radius: 8px; }
@@ -964,6 +987,11 @@ label.nz-erl input { width: 16px; height: 16px; margin: 0; padding: 0; accent-co
       <div class="suggest-wrap">
         <textarea id="result" placeholder="Kurz festhalten, was du erreicht hast"></textarea>
         <div class="suggestions" id="result-suggestions"></div>
+      </div>
+      <div class="fg-wrap" id="fg-wrap" data-teil="Gedanken für Focus">
+        <div class="fg-head" id="fg-head" hidden><span id="fg-title">Gedanken für Focus</span><span class="fg-pole" id="fg-pole"></span></div>
+        <div id="fg-list" role="group" aria-labelledby="fg-title"></div>
+        <button type="button" class="fg-add" id="fg-add">+ Gedanke für Focus</button>
       </div>
       <button class="big-btn stop" id="btn-stop">Stopp</button>
     </div>
@@ -1140,6 +1168,24 @@ label.nz-erl input { width: 16px; height: 16px; margin: 0; padding: 0; accent-co
       <div class="conn-buttons">
         <button type="button" class="conn-clear" id="cfg-shar-clear">Trennen</button>
         <button type="button" class="conn-save" id="cfg-shar-save">Prüfen &amp; speichern</button>
+      </div>
+    </section>
+    <section class="conn-box" aria-labelledby="conn-foc-title" data-teil="Verbindung Focus">
+      <div class="conn-head"><h3 id="conn-foc-title">Focus · Gedanken</h3><span class="conn-status" id="cfg-foc-status"></span></div>
+      <p class="conn-sub">Gedanken aus abgeschlossenen Einträgen gehen an die App Focus. Optional.</p>
+      <div class="bud-grid">
+        <div><label for="cfg-focus-owner">GitHub-Benutzer</label><input type="text" id="cfg-focus-owner" autocomplete="off" autocapitalize="off" value="xlozy"></div>
+        <div><label for="cfg-focus-repo">Repo</label><input type="text" id="cfg-focus-repo" autocomplete="off" autocapitalize="off" value="focus-data"></div>
+      </div>
+      <label for="cfg-focus-path">Datei-Pfad im Repo</label>
+      <input type="text" id="cfg-focus-path" autocomplete="off" autocapitalize="off" value="focus-daten.json">
+      <label for="cfg-focus-token">Personal Access Token</label>
+      <input type="password" id="cfg-focus-token" autocomplete="off" placeholder="github_pat_…">
+      <p class="conn-sub" id="cfg-foc-pending" aria-live="polite"></p>
+      <div class="conn-error" id="cfg-foc-error" role="alert"></div>
+      <div class="conn-buttons">
+        <button type="button" class="conn-clear" id="cfg-foc-clear">Trennen</button>
+        <button type="button" class="conn-save" id="cfg-foc-save">Prüfen &amp; speichern</button>
       </div>
     </section>
     <label for="cfg-person">Mein Kürzel (für geteilte Einträge)</label>
@@ -2079,11 +2125,13 @@ function renderList() {
       ${meta}${metaAb}
       <div class="entry-intent">${escapeHtml(e.intent) || '<em style="color:var(--text-dim)">(keine Absicht)</em>'}</div>
       ${e.result ? `<div class="entry-result">→ ${escapeHtml(e.result)}</div>` : '<div class="entry-result" style="font-style:italic">→ noch nicht festgehalten</div>'}
+      ${focusEntryHtml(e)}
     </div>`;
   }).join('');
   container.querySelectorAll('.entry').forEach(el => {
     el.addEventListener('click', () => openEdit(el.dataset.id));
   });
+  bindFocusEntries(container);
 }
 function switchScreen(name) {
   currentScreen = name;
@@ -4034,6 +4082,7 @@ function openSettings() {
   $('cfg-priv-error').textContent = '';
   $('cfg-shar-error').textContent = '';
   renderConnStatus();
+  fillFocusConn();
   $('settings-back').classList.add('show');
 }
 function closeSettings() { $('settings-back').classList.remove('show'); }
@@ -4153,7 +4202,7 @@ function onSyncStatusClick() {
 // ---------- Events ----------
 
 $('btn-start').addEventListener('click', start);
-$('btn-stop').addEventListener('click', stop);
+$('btn-stop').addEventListener('click', () => stop());
 $('intent').addEventListener('input', updateStartButton);
 setupSuggestions('intent');
 setupSuggestions('result');
@@ -4381,6 +4430,246 @@ document.addEventListener('visibilitychange', () => {
   if (syncConfig) syncNow();   // beim Öffnen holen, beim Verlassen Ausstehendes senden
 });
 
+// ---------- Gedanken für Focus ----------
+// Gedanken werden notiert, solange der Timer läuft (Entwurf je laufendem Eintrag, nur lokal),
+// beim Stopp mit der Buchung verknüpft (entry.focusIds) und an focus-data geschickt.
+// Die Zeiterfassung legt in Focus nur neue Gedanken an; sie ändert und löscht dort nichts.
+// Die Texte stehen nicht im Eintrag (der ins geteilte Repo gehen kann), nur im lokalen Speicher.
+const FOCUS_CFG_KEY   = 'zeiterfassung_focus_config_v1';
+const FOCUS_DRAFT_KEY = 'zeiterfassung_focus_entwurf_v1';   // { activeId, texte: [] }
+const FOCUS_OUT_KEY   = 'zeiterfassung_focus_ausgang_v1';   // { id: gedanke }, noch nicht gesendet
+const FOCUS_TEXT_KEY  = 'zeiterfassung_focus_texte_v1';     // { id: text }, zum Anzeigen
+function lsRead(k, d) { try { const v = JSON.parse(localStorage.getItem(k) || 'null'); return v == null ? d : v; } catch (e) { return d; } }
+function lsWrite(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
+let focusCfg   = lsRead(FOCUS_CFG_KEY, null);
+let focusOut   = lsRead(FOCUS_OUT_KEY, {});
+let focusTexts = lsRead(FOCUS_TEXT_KEY, {});
+let focusDraft = lsRead(FOCUS_DRAFT_KEY, { activeId: null, texte: [] });
+let focusSending = false, focusStatus = null, focusDraftShown;
+
+function focusDraftTexte() {
+  if (!active) return [];
+  if (focusDraft.activeId !== active.id) focusDraft = { activeId: active.id, texte: [] };
+  return focusDraft.texte;
+}
+function saveFocusDraft() { lsWrite(FOCUS_DRAFT_KEY, focusDraft); }
+function focusPoleHtml(a) {
+  const parts = [];
+  if (a && a.context) parts.push(`<span class="ctx">${escapeHtml(a.context)}</span>`);
+  if (a && a.project) parts.push(escapeHtml(a.project));
+  return parts.join('<span class="sep">·</span>');
+}
+function renderFocusDraft() {
+  const list = $('fg-list'); if (!list) return;
+  const texte = focusDraftTexte();
+  list.innerHTML = '';
+  texte.forEach((t, i) => {
+    const row = document.createElement('div'); row.className = 'fg-row';
+    const ta = document.createElement('textarea');
+    ta.rows = 2; ta.value = t; ta.placeholder = 'Frage, Behauptung, Überlegung';
+    ta.setAttribute('aria-label', 'Gedanke ' + (i + 1));
+    ta.addEventListener('input', () => { focusDraft.texte[i] = ta.value; saveFocusDraft(); });
+    const del = document.createElement('button');
+    del.type = 'button'; del.className = 'fg-del'; del.textContent = '×';
+    del.setAttribute('aria-label', 'Gedanke ' + (i + 1) + ' entfernen');
+    del.addEventListener('click', () => {
+      focusDraft.texte.splice(i, 1); saveFocusDraft(); renderFocusDraft();
+      const tas = $('fg-list').querySelectorAll('textarea');
+      (tas[Math.min(i, tas.length - 1)] || $('fg-add')).focus();
+    });
+    row.append(ta, del); list.append(row);
+  });
+  const has = texte.length > 0;
+  $('fg-wrap').classList.toggle('has', has);
+  $('fg-head').hidden = !has;
+  $('fg-add').textContent = has ? '+ Gedanke' : '+ Gedanke für Focus';
+  $('fg-pole').innerHTML = focusPoleHtml(active);
+}
+$('fg-add').addEventListener('click', () => {
+  focusDraftTexte().push(''); saveFocusDraft(); renderFocusDraft();
+  const tas = $('fg-list').querySelectorAll('textarea'); if (tas.length) tas[tas.length - 1].focus();
+});
+// Beim Zeichnen des Timers: Entwurf nur neu aufbauen, wenn ein anderer Eintrag läuft
+const renderTimerOhneFocus = renderTimer;
+renderTimer = function () {
+  renderTimerOhneFocus();
+  const id = active ? active.id : null;
+  if (id !== focusDraftShown) { focusDraftShown = id; renderFocusDraft(); }
+  else if (active) $('fg-pole').innerHTML = focusPoleHtml(active);
+};
+// Beim Stopp: Gedanken anlegen, mit der Buchung verknüpfen, senden
+const stopOhneFocus = stop;
+stop = function () {
+  if (!active) return;
+  const a = active;
+  const texte = (focusDraft.activeId === a.id ? focusDraft.texte : [])
+    .map(t => String(t || '').replace(/\s+/g, ' ').trim()).filter(Boolean);
+  const ids = [];
+  if (texte.length) {
+    const t = nowIso();
+    const pole = [];
+    if (a.context) pole.push({ typ: 'kontext', name: a.context });
+    if (a.project) pole.push({ typ: 'projekt', name: a.project });
+    texte.forEach(text => {
+      const id = 'ged_' + uid();
+      ids.push(id);
+      focusOut[id] = { text, erstellt: t, bezug: t, refocus: [], pole, quelle: 'zeiterfassung', buchung: a.id, modified: t };
+      focusTexts[id] = text;
+    });
+    lsWrite(FOCUS_OUT_KEY, focusOut); lsWrite(FOCUS_TEXT_KEY, focusTexts);
+    active.focusIds = ids;   // geht über ...active in den Eintrag
+  }
+  stopOhneFocus();
+  focusDraft = { activeId: null, texte: [] }; saveFocusDraft();
+  focusDraftShown = undefined; renderFocusDraft();
+  if (ids.length) {
+    focusToast('Eintrag gespeichert', `${ids.length} ${ids.length === 1 ? 'Gedanke' : 'Gedanken'} an Focus`);
+    sendFocus();
+  }
+};
+
+let focusToastTimer = null;
+function focusToast(a, b) {
+  let el = $('fz-toast');
+  if (!el) { el = document.createElement('div'); el.id = 'fz-toast'; el.className = 'fz-toast'; el.setAttribute('role', 'status'); document.body.append(el); }
+  el.innerHTML = `<span>${escapeHtml(a)}</span>${b ? `<span>${escapeHtml(b)}</span>` : ''}`;
+  el.hidden = false;
+  clearTimeout(focusToastTimer);
+  focusToastTimer = setTimeout(() => { el.hidden = true; }, 3200);
+}
+
+// Senden an focus-data: lesen, nur fehlende Gedanken ergänzen, alles andere unverändert lassen
+function focusUrl(cfg) {
+  return `https://api.github.com/repos/${encodeURIComponent(cfg.owner)}/${encodeURIComponent(cfg.repo)}/contents/${(cfg.path || 'focus-daten.json').split('/').map(encodeURIComponent).join('/')}`;
+}
+function focusHeaders(cfg) { return { 'Authorization': `Bearer ${cfg.token}`, 'Accept': 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' }; }
+async function focusRead(cfg) {
+  const r = await fetch(focusUrl(cfg), { headers: focusHeaders(cfg), cache: 'no-store' });
+  if (r.status === 404) return { data: null, sha: null };
+  if (!r.ok) { const e = new Error(`GET ${r.status}`); e.status = r.status; throw e; }
+  const d = await r.json();
+  let text = d.content ? base64ToUtf8(d.content) : '';
+  if (!text && d.download_url) text = await (await fetch(d.download_url, { cache: 'no-store' })).text();
+  return { data: text.trim() ? JSON.parse(text) : {}, sha: d.sha };
+}
+async function sendFocus() {
+  renderFocusPending();
+  if (focusSending || !focusCfg || !Object.keys(focusOut).length) return;
+  focusSending = true;
+  const sent = Object.keys(focusOut);
+  try {
+    for (let attempt = 1; attempt <= 3; attempt++) {
+      const { data: remote, sha } = await focusRead(focusCfg);
+      const data = remote || { app: 'focus', version: 1, gedanken: {}, notizen: {} };
+      if (!data.gedanken || typeof data.gedanken !== 'object' || Array.isArray(data.gedanken)) data.gedanken = {};
+      const neu = sent.filter(id => !data.gedanken[id]);
+      if (!neu.length) break;
+      neu.forEach(id => { data.gedanken[id] = focusOut[id]; });
+      data.modified = nowIso();
+      const body = { message: `Gedanken aus der Zeiterfassung ${nowIso()}`, content: utf8ToBase64(JSON.stringify(data, null, 1)) };
+      if (sha) body.sha = sha;
+      const r = await fetch(focusUrl(focusCfg), { method: 'PUT', headers: { ...focusHeaders(focusCfg), 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      if (r.ok) break;
+      if ((r.status === 409 || r.status === 422) && attempt < 3) continue;
+      const e = new Error(`PUT ${r.status}`); e.status = r.status; throw e;
+    }
+    sent.forEach(id => { delete focusOut[id]; });
+    lsWrite(FOCUS_OUT_KEY, focusOut);
+    focusStatus = { ok: true, at: nowIso() };
+  } catch (err) {
+    focusStatus = { ok: false, msg: friendlyError(err) };
+  } finally {
+    focusSending = false;
+    renderFocusConn();
+  }
+}
+function renderFocusPending() {
+  const el = $('cfg-foc-pending'); if (!el) return;
+  const n = Object.keys(focusOut).length;
+  el.textContent = n ? `Noch nicht gesendet: ${n} ${n === 1 ? 'Gedanke' : 'Gedanken'}` : '';
+}
+function renderFocusConn() {
+  const el = $('cfg-foc-status'), err = $('cfg-foc-error'); if (!el) return;
+  renderFocusPending();
+  $('cfg-foc-clear').disabled = !focusCfg;
+  if (focusStatus && focusStatus.checking) { el.textContent = 'prüfe…'; el.className = 'conn-status'; err.textContent = ''; return; }
+  if (focusStatus && !focusStatus.ok) { el.textContent = '✗ Fehler'; el.className = 'conn-status err'; err.textContent = focusStatus.msg; return; }
+  err.textContent = '';
+  if (!focusCfg) { el.textContent = 'nicht eingerichtet'; el.className = 'conn-status'; return; }
+  if (focusStatus && focusStatus.ok) { el.textContent = '✓ verbunden · ' + formatTime(focusStatus.at); el.className = 'conn-status ok'; return; }
+  el.textContent = 'eingerichtet'; el.className = 'conn-status';
+}
+function fillFocusConn() {
+  const c = focusCfg || {};
+  $('cfg-focus-owner').value = c.owner || (syncConfig && syncConfig.owner) || 'xlozy';
+  $('cfg-focus-repo').value  = c.repo  || 'focus-data';
+  $('cfg-focus-path').value  = c.path  || 'focus-daten.json';
+  $('cfg-focus-token').value = c.token || '';
+  renderFocusConn();
+}
+async function saveFocusConn() {
+  const cfg = {
+    owner: $('cfg-focus-owner').value.trim(), repo: $('cfg-focus-repo').value.trim(),
+    path: $('cfg-focus-path').value.trim() || 'focus-daten.json', token: $('cfg-focus-token').value.trim(),
+  };
+  if (!cfg.owner || !cfg.repo || !cfg.token) { focusStatus = { ok: false, msg: 'Bitte Benutzer, Repo und Token ausfüllen.' }; renderFocusConn(); return; }
+  focusStatus = { checking: true }; renderFocusConn();
+  try {
+    const r = await fetch(`https://api.github.com/repos/${encodeURIComponent(cfg.owner)}/${encodeURIComponent(cfg.repo)}`, { headers: focusHeaders(cfg), cache: 'no-store' });
+    if (!r.ok) { const e = new Error(`HTTP ${r.status}`); e.status = r.status; throw e; }
+    await focusRead(cfg);
+  } catch (err) { focusStatus = { ok: false, msg: friendlyError(err) }; renderFocusConn(); return; }
+  focusCfg = cfg; lsWrite(FOCUS_CFG_KEY, focusCfg);
+  focusStatus = { ok: true, at: nowIso() };
+  renderFocusConn();
+  sendFocus();
+}
+function clearFocusConn() {
+  if (!focusCfg || !confirm('Verbindung zu Focus trennen? Noch nicht gesendete Gedanken bleiben lokal erhalten.')) return;
+  focusCfg = null; focusStatus = null; lsWrite(FOCUS_CFG_KEY, null); renderFocusConn();
+}
+$('cfg-foc-save').addEventListener('click', saveFocusConn);
+$('cfg-foc-clear').addEventListener('click', clearFocusConn);
+
+// Übersicht: «n Gedanken in Focus», aufklappbar
+function focusEntryHtml(e) {
+  const ids = Array.isArray(e.focusIds) ? e.focusIds : [];
+  if (!ids.length) return '';
+  const n = ids.length;
+  return `<div class="entry-focus" data-ids="${ids.map(escapeHtml).join(',')}"><button type="button" aria-expanded="false">${n} ${n === 1 ? 'Gedanke' : 'Gedanken'} in Focus ▸</button></div>`;
+}
+let focusFetchedAll = false;
+function bindFocusEntries(container) {
+  container.querySelectorAll('.entry-focus > button').forEach(btn => {
+    btn.addEventListener('click', async (ev) => {
+      ev.stopPropagation();
+      const box = btn.parentElement, open = btn.getAttribute('aria-expanded') === 'true';
+      const label = btn.textContent.replace(/[▸▾]$/, '').trim();
+      if (open) { box.querySelector('ul')?.remove(); btn.setAttribute('aria-expanded', 'false'); btn.textContent = label + ' ▸'; return; }
+      const ids = box.dataset.ids.split(',');
+      if (ids.some(id => !focusTexts[id]) && focusCfg && !focusFetchedAll) {
+        try {
+          const { data } = await focusRead(focusCfg);
+          Object.entries((data && data.gedanken) || {}).forEach(([id, g]) => { if (g && !g.deleted && g.text) focusTexts[id] = g.text; });
+          lsWrite(FOCUS_TEXT_KEY, focusTexts); focusFetchedAll = true;
+        } catch (e) {}
+      }
+      const ul = document.createElement('ul');
+      ids.forEach(id => {
+        const li = document.createElement('li');
+        if (focusTexts[id]) li.textContent = focusTexts[id]; else { li.textContent = 'Text nur in Focus'; li.className = 'dim'; }
+        ul.append(li);
+      });
+      ul.addEventListener('click', (e2) => e2.stopPropagation());
+      box.append(ul);
+      btn.setAttribute('aria-expanded', 'true'); btn.textContent = label + ' ▾';
+    });
+  });
+}
+addEventListener('online', () => sendFocus());
+document.addEventListener('visibilitychange', () => { if (!document.hidden) sendFocus(); });
+setInterval(() => { if (Object.keys(focusOut).length) sendFocus(); }, 60e3);
+
 // Init
 if (active) startTicking();
 if (migrated) saveAll();
@@ -4402,6 +4691,7 @@ if (syncConfig) {
 } else {
   setSyncStatus('off');
 }
+sendFocus();
 </script>
 <script>
 /* =========================================================================
